@@ -5,7 +5,7 @@
   <version>0.0.0</version>
   <description>Robot localization with a map of ArUco markers.</description>
   <maintainer email="cirtesu@todo.todo">cirtesu</maintainer>
-  <license>TODO</license>
+  <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
