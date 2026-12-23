@@ -1,4 +1,4 @@
-#include "cirtesu_tank_aruco_localization/aruco_map_localization.h"
+#include "sura_aruco_localization/aruco_map_localization.hpp"
 
 #include <tf2/LinearMath/Matrix3x3.h>
 #include <tf2/LinearMath/Quaternion.h>
@@ -21,6 +21,15 @@ bool isFinitePose(const geometry_msgs::msg::Pose& pose)
          std::isfinite(pose.orientation.y) &&
          std::isfinite(pose.orientation.z) &&
          std::isfinite(pose.orientation.w);
+}
+
+double yawOf(const tf2::Matrix3x3& rotation)
+{
+  double roll = 0.0;
+  double pitch = 0.0;
+  double yaw = 0.0;
+  rotation.getRPY(roll, pitch, yaw);
+  return yaw;
 }
 
 }  // namespace
@@ -49,7 +58,13 @@ ArucoMapLocalization::ArucoMapLocalization(const rclcpp::NodeOptions& options)
   marker_pub_ = create_publisher<MarkerArray>(marker_topic_, 1);
   pose_pub_ = create_publisher<PoseWithCovarianceStamped>(pose_topic_, 1);
 
-  RCLCPP_INFO(get_logger(), "Aruco map localization C++ node started");
+  RCLCPP_INFO(
+      get_logger(),
+      "Waiting for detections in '%s'. The pose of '%s' in '%s' will be published in '%s'.",
+      aruco_sub_->get_topic_name(),
+      base_frame_.c_str(),
+      world_frame_.c_str(),
+      pose_pub_->get_topic_name());
 }
 
 void ArucoMapLocalization::loadParameters()
@@ -91,15 +106,16 @@ void ArucoMapLocalization::loadParameters()
   world_frame_ = namespacedFrame(get_string("world_frame", "world_ned"));
   marker_frame_ = get_string("marker_frame", world_frame_);
   base_frame_ = namespacedFrame(get_string("base_frame", "base_link"));
-  camera_frame_ = namespacedFrame(get_string("camera_frame", "down_camera/camera"));
+  camera_frame_ = namespacedFrame(get_string("camera_frame", "camera_down/optical_frame"));
 
-  aruco_topic_ = get_string("aruco_topic", "/girona500/down_camera/aruco_detections");
-  marker_topic_ = get_string("marker_topic", "/tandem_girona/aruco_map_markers");
-  pose_topic_ = get_string("pose_topic", "/girona500/navigator/aruco_pose");
+  aruco_topic_ = get_string("aruco_topic", "down_camera/aruco_detections");
+  marker_topic_ = get_string("marker_topic", "aruco/markers");
+  pose_topic_ = get_string("pose_topic", "sensors/aruco/pose_enu");
 
-  mesh_path_ = get_string("mesh_path", "package://girona500_description/meshes/cirtesu.dae");
+  marker_size_ = get_double("marker_size", 0.30);
+  mesh_path_ = get_string("mesh_path", "");
   mesh_scale_ = get_double_array("mesh_scale", {1.0, 1.0, 1.0});
-  mesh_pos_ = get_double_array("mesh_pos", {0.0, 0.0, 0.2});
+  mesh_pos_ = get_double_array("mesh_pos", {0.0, 0.0, 0.0});
   mesh_yaw_ = get_double("mesh_yaw", 0.0);
 
   if (mesh_scale_.size() != 3) {
@@ -109,7 +125,7 @@ void ArucoMapLocalization::loadParameters()
 
   if (mesh_pos_.size() != 3) {
     RCLCPP_WARN(get_logger(), "mesh_pos must contain 3 values. Using default position.");
-    mesh_pos_ = {0.0, 0.0, 0.2};
+    mesh_pos_ = {0.0, 0.0, 0.0};
   }
 }
 
@@ -148,55 +164,23 @@ void ArucoMapLocalization::loadArucoMap()
     aruco_map_[std::stoi(marker_id)] = marker;
   }
 
-  RCLCPP_INFO(get_logger(), "Loaded %zu ArUco map markers.", aruco_map_.size());
+  if (aruco_map_.empty()) {
+    RCLCPP_ERROR(
+        get_logger(),
+        "The map has no markers, so no pose will be published. Check the map_file argument.");
+    return;
+  }
+
+  RCLCPP_INFO(
+      get_logger(),
+      "Loaded a map of %zu markers in frame '%s'.",
+      aruco_map_.size(),
+      marker_frame_.c_str());
 }
 
 double ArucoMapLocalization::normalizeAngle(double angle) const
 {
   return std::atan2(std::sin(angle), std::cos(angle));
-}
-
-Eigen::Vector3d ArucoMapLocalization::transformMapPosition(
-    const Eigen::Vector3d& position,
-    const geometry_msgs::msg::TransformStamped& transform) const
-{
-  geometry_msgs::msg::PointStamped map_point;
-  map_point.header.frame_id = marker_frame_;
-  map_point.header.stamp = transform.header.stamp;
-  map_point.point.x = position.x();
-  map_point.point.y = position.y();
-  map_point.point.z = position.z();
-
-  geometry_msgs::msg::PointStamped world_point;
-  tf2::doTransform(map_point, world_point, transform);
-
-  return Eigen::Vector3d(world_point.point.x, world_point.point.y, world_point.point.z);
-}
-
-double ArucoMapLocalization::transformMapYaw(
-    double yaw,
-    const geometry_msgs::msg::TransformStamped& transform) const
-{
-  geometry_msgs::msg::PoseStamped map_pose;
-  map_pose.header.frame_id = marker_frame_;
-  map_pose.header.stamp = transform.header.stamp;
-
-  tf2::Quaternion q_map;
-  q_map.setRPY(0.0, 0.0, yaw);
-  map_pose.pose.orientation = tf2::toMsg(q_map);
-
-  geometry_msgs::msg::PoseStamped world_pose;
-  tf2::doTransform(map_pose, world_pose, transform);
-
-  tf2::Quaternion q_world;
-  tf2::fromMsg(world_pose.pose.orientation, q_world);
-
-  double roll = 0.0;
-  double pitch = 0.0;
-  double world_yaw = 0.0;
-  tf2::Matrix3x3(q_world).getRPY(roll, pitch, world_yaw);
-
-  return normalizeAngle(world_yaw);
 }
 
 Eigen::Vector3d ArucoMapLocalization::baseVectorToWorld(
@@ -248,30 +232,37 @@ std::string ArucoMapLocalization::namespacedFrame(const std::string& frame_name)
 
 void ArucoMapLocalization::publishMapMarkers(const std::vector<int>& visible_ids)
 {
+  // The map is only drawn for RViz.
+  if (marker_pub_->get_subscription_count() == 0) {
+    return;
+  }
+
   MarkerArray array;
   const auto marker_stamp = get_clock()->now();
 
-  visualization_msgs::msg::Marker mesh;
-  mesh.header.frame_id = marker_frame_;
-  mesh.header.stamp = marker_stamp;
-  mesh.ns = "cirtesu_mesh";
-  mesh.id = 1000;
-  mesh.type = visualization_msgs::msg::Marker::MESH_RESOURCE;
-  mesh.mesh_resource = mesh_path_;
-  mesh.mesh_use_embedded_materials = true;
-  mesh.scale.x = mesh_scale_[0];
-  mesh.scale.y = mesh_scale_[1];
-  mesh.scale.z = mesh_scale_[2];
-  mesh.pose.position.x = mesh_pos_[0];
-  mesh.pose.position.y = mesh_pos_[1];
-  mesh.pose.position.z = mesh_pos_[2];
+  if (!mesh_path_.empty()) {
+    visualization_msgs::msg::Marker mesh;
+    mesh.header.frame_id = marker_frame_;
+    mesh.header.stamp = marker_stamp;
+    mesh.ns = "map_mesh";
+    mesh.id = 1000;
+    mesh.type = visualization_msgs::msg::Marker::MESH_RESOURCE;
+    mesh.mesh_resource = mesh_path_;
+    mesh.mesh_use_embedded_materials = true;
+    mesh.scale.x = mesh_scale_[0];
+    mesh.scale.y = mesh_scale_[1];
+    mesh.scale.z = mesh_scale_[2];
+    mesh.pose.position.x = mesh_pos_[0];
+    mesh.pose.position.y = mesh_pos_[1];
+    mesh.pose.position.z = mesh_pos_[2];
 
-  tf2::Quaternion q_mesh;
-  q_mesh.setRPY(M_PI, 0.0, mesh_yaw_);
-  mesh.pose.orientation = tf2::toMsg(q_mesh);
-  mesh.color.a = 1.0;
+    tf2::Quaternion q_mesh;
+    q_mesh.setRPY(M_PI, 0.0, mesh_yaw_);
+    mesh.pose.orientation = tf2::toMsg(q_mesh);
+    mesh.color.a = 1.0;
 
-  array.markers.push_back(mesh);
+    array.markers.push_back(mesh);
+  }
 
   for (const auto& aruco : aruco_map_) {
     visualization_msgs::msg::Marker marker;
@@ -286,8 +277,8 @@ void ArucoMapLocalization::publishMapMarkers(const std::vector<int>& visible_ids
     tf2::Quaternion q_marker;
     q_marker.setRPY(0.0, 0.0, aruco.second.yaw);
     marker.pose.orientation = tf2::toMsg(q_marker);
-    marker.scale.x = 0.30;
-    marker.scale.y = 0.30;
+    marker.scale.x = marker_size_;
+    marker.scale.y = marker_size_;
     marker.scale.z = 0.08;
     marker.color.g = 1.0;
     marker.color.a = 0.8;
@@ -332,7 +323,10 @@ void ArucoMapLocalization::arucoCallback(const ArucoDetection::SharedPtr msg)
         get_logger(),
         *get_clock(),
         1000,
-        "TF base->camera not available: %s",
+        "No transform from '%s' to '%s'. Check base_frame and camera_frame, and that the robot "
+        "description is running. %s",
+        base_frame_.c_str(),
+        camera_frame_.c_str(),
         ex.what());
     return;
   }
@@ -348,10 +342,16 @@ void ArucoMapLocalization::arucoCallback(const ArucoDetection::SharedPtr msg)
         get_logger(),
         *get_clock(),
         1000,
-        "TF world->aruco map not available: %s",
+        "No transform from '%s' to '%s'. Publish it, or use the world frame as marker_frame in "
+        "the map. %s",
+        world_frame_.c_str(),
+        marker_frame_.c_str(),
         ex.what());
     return;
   }
+
+  tf2::Transform world_map;
+  tf2::fromMsg(tf_world_map.transform, world_map);
 
   std::vector<Eigen::Vector3d> estimates;
   std::vector<double> weights;
@@ -361,7 +361,14 @@ void ArucoMapLocalization::arucoCallback(const ArucoDetection::SharedPtr msg)
   for (const auto& marker : msg->markers) {
     const int id = marker.marker_id;
 
-    if (!aruco_map_.count(id)) {
+    const auto map_entry = aruco_map_.find(id);
+    if (map_entry == aruco_map_.end()) {
+      RCLCPP_WARN_THROTTLE(
+          get_logger(),
+          *get_clock(),
+          5000,
+          "Marker %d has been detected but it is not in the map. Ignoring it.",
+          id);
       continue;
     }
 
@@ -383,8 +390,11 @@ void ArucoMapLocalization::arucoCallback(const ArucoDetection::SharedPtr msg)
       continue;
     }
 
-    const auto& map_marker = aruco_map_[id];
-    const Eigen::Vector3d world_marker = transformMapPosition(map_marker.position, tf_world_map);
+    const auto& map_marker = map_entry->second;
+    const tf2::Vector3 world_position = world_map * tf2::Vector3(
+        map_marker.position.x(), map_marker.position.y(), map_marker.position.z());
+    const Eigen::Vector3d world_marker(
+        world_position.x(), world_position.y(), world_position.z());
     const Eigen::Vector3d base_pos(
         base_marker.pose.position.x,
         base_marker.pose.position.y,
@@ -395,12 +405,12 @@ void ArucoMapLocalization::arucoCallback(const ArucoDetection::SharedPtr msg)
     tf2::Quaternion q;
     tf2::fromMsg(base_marker.pose.orientation, q);
 
-    double roll = 0.0;
-    double pitch = 0.0;
-    double yaw_marker = 0.0;
-    tf2::Matrix3x3(q).getRPY(roll, pitch, yaw_marker);
+    const double yaw_marker = yawOf(tf2::Matrix3x3(q));
 
-    const double marker_yaw_world = transformMapYaw(map_marker.yaw, tf_world_map);
+    tf2::Quaternion q_map;
+    q_map.setRPY(0.0, 0.0, map_marker.yaw);
+    const double marker_yaw_world =
+        normalizeAngle(yawOf(tf2::Matrix3x3(world_map.getRotation() * q_map)));
     const double yaw_robot = normalizeAngle(marker_yaw_world - yaw_marker + aruco_yaw_offset_);
     if (!std::isfinite(yaw_robot)) {
       continue;
@@ -468,7 +478,8 @@ void ArucoMapLocalization::arucoCallback(const ArucoDetection::SharedPtr msg)
 
   PoseWithCovarianceStamped out;
 
-  out.header.stamp = get_clock()->now();
+  // Time at which the image was taken, not the time at which it has been processed.
+  out.header.stamp = msg->header.stamp;
   out.header.frame_id = world_frame_;
   out.pose.pose.position.x = filt_pos.x();
   out.pose.pose.position.y = filt_pos.y();
@@ -485,10 +496,11 @@ void ArucoMapLocalization::arucoCallback(const ArucoDetection::SharedPtr msg)
   const double sigma_z = pose_covariance_z_ / std::sqrt(covariance_weight);
   const double sigma_yaw = pose_covariance_yaw_ / std::sqrt(covariance_weight);
 
-  out.pose.covariance[0] = sigma_xy;
-  out.pose.covariance[7] = sigma_xy;
-  out.pose.covariance[14] = sigma_z;
-  out.pose.covariance[35] = sigma_yaw;
+  // The covariance matrix holds variances.
+  out.pose.covariance[0] = sigma_xy * sigma_xy;
+  out.pose.covariance[7] = sigma_xy * sigma_xy;
+  out.pose.covariance[14] = sigma_z * sigma_z;
+  out.pose.covariance[35] = sigma_yaw * sigma_yaw;
 
   pose_pub_->publish(out);
 }

@@ -1,0 +1,8 @@
+# Two markers one metre apart, on the floor of a room or a small pool, two metres below the
+# origin. Useful to check the camera and the frames before measuring a real map.
+marker_frame: world_ned
+marker_size: 0.30
+
+markers:
+  "0": [0.0, 0.0, 2.0, 0.0]
+  "1": [1.0, 0.0, 2.0, 0.0]

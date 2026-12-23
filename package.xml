@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>cirtesu_tank_aruco_localization</name>
+  <name>sura_aruco_localization</name>
   <version>0.0.0</version>
-  <description>ArUco map localization for the CIRTESU tank.</description>
+  <description>Robot localization with a map of ArUco markers.</description>
   <maintainer email="cirtesu@todo.todo">cirtesu</maintainer>
   <license>TODO</license>
 
@@ -17,6 +17,10 @@
   <depend>tf2_ros</depend>
   <depend>visualization_msgs</depend>
 
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <exec_depend>ros2launch</exec_depend>
 
   <build_export_depend>eigen</build_export_depend>

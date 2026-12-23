@@ -1,0 +1,27 @@
+# Copy this file, change the values and launch it with map_file:=/path/to/my_map.yaml
+# See the README for the whole process.
+
+# Frame in which the positions below are measured.
+# With world_ned (x north, y east, z DOWN) nothing else is needed. With any other name,
+# you must also publish the transform from world_ned to that frame.
+marker_frame: world_ned
+
+# Side of the printed markers in metres. It is only used to draw them in RViz: the size used
+# to detect them is marker_size in the configuration of the detector.
+marker_size: 0.30
+
+# Optional 3D model of the place, drawn in RViz.
+# mesh:
+#   path: package://my_package/meshes/my_tank.dae
+#   scale: [1.0, 1.0, 1.0]
+#   position: [0.0, 0.0, 0.0]
+#   yaw: 0.0
+
+# One line per marker, with the id between quotes:
+#   "id": [x, y, z, yaw]
+# x, y, z: centre of the marker, in metres.
+# yaw: rotation around the vertical axis, in radians (90 degrees = 1.5708). It is 0 if omitted.
+# All the markers must be horizontal, for example on the floor.
+markers:
+  "0": [0.0, 0.0, 2.0, 0.0]
+  "1": [1.0, 0.0, 2.0, 0.0]

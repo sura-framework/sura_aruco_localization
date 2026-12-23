@@ -1,185 +1,123 @@
-# cirtesu_tank_aruco_localization
+# sura_aruco_localization
 
-**ROS 2 Humble C++ package for ArUco-based localization in CIRTESU tank environments**
+Gives the position and heading of a robot from ArUco markers placed at known positions.
+It works with any map: you only write where your markers are.
 
-This repository provides a ROS 2 Humble package that implements a marker-map-based localization system using ArUco detections and TF2 transformations. It is designed for the Girona500 underwater robot and for use in CIRTESU tank experiments and Stonefish simulation.
+It uses the detections of [aruco_opencv](https://github.com/fictionlab/ros_aruco_opencv) and
+publishes the pose of the robot, ready for `robot_localization`.
 
----
+## Use it with your own markers
 
-## Features
+### 1. Print the markers
 
-- Fully implemented in C++ (rclcpp)
-- Compatible with ROS 2 Humble (Ubuntu 22.04)
-- TF2-based frame transformations
-- Publishes RViz visualization markers
-- Publishes robot pose with covariance
-- Multi-marker weighted fusion
-- Temporal EMA filtering for stability
-- YAML configurable
-- Designed for Girona500 + CIRTESU tank setup
+Print markers of one dictionary, all with the same size, and write both values in the
+configuration of the detector, `sura_cameras/config/<camera>/aruco_tracker.yaml`:
 
----
+```yaml
+marker_dict: 4X4_1000
+marker_size: 0.3      # side of the black square, in metres
+```
 
-## Coordinate Frames
+A wrong `marker_size` makes every distance wrong in the same proportion, so measure the printed
+marker. The camera must be calibrated.
 
-TF chain used by the node:
+### 2. Write your map
 
-camera_frame -> base_frame -> world_ned
+Copy the template and write one line per marker:
 
-The final pose output is published in the world_ned frame.
+```bash
+cp config/maps/template.yaml ~/my_map.yaml
+```
 
-Default frames:
+```yaml
+marker_frame: world_ned
+marker_size: 0.30
 
-- girona500/down_camera/camera
-- girona500/base_link
-- world_ned
+markers:
+  # "id": [x, y, z, yaw]   metres and radians
+  "0": [0.0, 0.0, 2.0, 0.0]
+  "1": [1.0, 0.0, 2.0, 0.0]
+```
 
----
+With `marker_frame: world_ned`, x points north, y points east and **z points down**: a marker on
+the floor, two metres below the origin, has `z: 2.0`. You can choose any origin and any "north".
 
-## Published Topics
+`yaw` is the rotation of the marker around the vertical axis. If a marker is rotated and its
+`yaw` is not, the heading of the robot will be wrong by that angle.
 
-### Robot Pose
+### 3. Say which frames your robot uses
 
-Topic:
-/girona500/navigator/aruco_pose
+The node needs the frame of the robot and the optical frame of the camera. The transform between
+both must exist; it normally comes from the robot description. By default they are
+`<robot_namespace>/base_link` and `<robot_namespace>/camera_down/optical_frame`. If yours are
+different, pass them in the next step with `base_frame:=` and `camera_frame:=`.
 
-Type:
-geometry_msgs/PoseWithCovarianceStamped
+### 4. Launch it
 
-Frame:
-world_ned
+```bash
+ros2 launch sura_aruco_localization aruco_map_localization.launch.py \
+  robot_namespace:=my_robot \
+  map_file:=$HOME/my_map.yaml
+```
 
----
+The camera and the detector are started separately, with `sura_cameras`.
 
-### Marker Visualization
+### 5. Check it in RViz
 
-Topic:
-/tandem_girona/aruco_map_markers
+Set `world_ned` as fixed frame and add a `MarkerArray` display with the topic
+`/<robot_namespace>/aruco/markers`. The green boxes are the markers of your map, and the ones that
+the camera sees turn yellow. Check that:
 
-Type:
-visualization_msgs/MarkerArray
+- the boxes are where the real markers are;
+- the box that turns yellow is the one below the camera;
+- moving the robot north increases x, and turning it clockwise increases the heading.
 
-Includes:
+```bash
+ros2 topic echo /my_robot/sensors/aruco/pose_enu
+```
 
-- CIRTESU tank mesh
-- Fixed ArUco map markers
-- Highlighted visible markers (yellow)
+## Limitation
 
----
+The markers must lie on a horizontal plane, such as the floor, because the map only stores their
+rotation around the vertical axis. Markers on a wall are not supported.
 
-## Subscribed Topics
+## Maps included
 
-### ArUco Detections
+| File | Description |
+| --- | --- |
+| `config/maps/cirtesu.yaml` | CIRTESU tank. It is the one used without `map_file`. |
+| `config/maps/template.yaml` | Commented template for a new map. |
+| `config/maps/test_two_markers.yaml` | Two markers one metre apart, for a first test. |
 
-Topic:
-/girona500/down_camera/aruco_detections
+## Launch arguments
 
-Type:
-aruco_opencv_msgs/msg/ArucoDetection
+| Argument | Default | Description |
+| --- | --- | --- |
+| `robot_namespace` | `bluerov` | Namespace of the node, the topics and the frames. |
+| `map_file` | CIRTESU map | Path of the map. |
+| `params_file` | `config/aruco_localization.yaml` | Parameters of the node: filter, covariance and topics. |
+| `base_frame`, `camera_frame`, `aruco_topic` | from `params_file` | Replace that value. |
 
----
-
-## Parameters (YAML)
-
-Configuration file:
-
-config/aruco_map.yaml
-
-Main parameters:
-
-alpha_pos: EMA position filter coefficient  
-alpha_yaw: EMA yaw filter coefficient  
-sigma_dist: Gaussian distance weighting  
-aruco_yaw_offset: Camera-to-robot yaw correction  
-
----
-
-## Dependencies
-
-Required ROS 2 Humble packages:
-
-- rclcpp
-- tf2
-- tf2_ros
-- tf2_geometry_msgs
-- geometry_msgs
-- visualization_msgs
-- aruco_opencv_msgs
-- eigen3
-
-Install dependencies:
-
-sudo apt install ros-humble-tf2-geometry-msgs ros-humble-aruco-opencv-msgs
-
----
-
-## Build Instructions
-
-From your ROS 2 Humble workspace root:
-
-cd ~/cirtesub_ws
-colcon build --packages-select cirtesu_tank_aruco_localization
-source install/setup.bash
-
----
-
-## Run the Node
-
-ros2 launch cirtesu_tank_aruco_localization aruco_map_localization.launch.py
-
-Expected output:
-
-[INFO] Aruco map localization C++ node started
-
----
-
-## Debugging
-
-Check pose output:
-
-ros2 topic echo /girona500/navigator/aruco_pose
-
-Check TF:
-
-ros2 run tf2_ros tf2_echo world_ned girona500/base_link
-
-Visualize markers:
-
-Open RViz and add MarkerArray display:
-
-Topic: /tandem_girona/aruco_map_markers
-
----
-
-## Tested With
-
-- Girona500 (Stonefish simulation)
-- CIRTESU tank ArUco map
-- ROS 2 Humble (Ubuntu 22.04)
-- aruco_opencv
-
----
-
-## Typical Use Case
-
-This package is intended for:
-
-- Absolute localization in tank experiments
-- Navigation ground truth correction
-- Input for robot_localization EKF
-- RViz visualization
-- Benchmarking perception pipelines
-
----
+A frame or topic without `/` at the beginning belongs to the robot namespace. A map frame is used
+as it is written.
+
+## Topics
+
+| Topic | Type | Description |
+| --- | --- | --- |
+| `down_camera/aruco_detections` | `aruco_opencv_msgs/ArucoDetection` | Input. |
+| `sensors/aruco/pose_enu` | `geometry_msgs/PoseWithCovarianceStamped` | Pose of the robot in `world_ned`, with the time of the image. The name of the topic is kept for compatibility. |
+| `aruco/markers` | `visualization_msgs/MarkerArray` | Map for RViz. Only published while someone is subscribed. |
+
+## When something fails
+
+| Message | What to do |
+| --- | --- |
+| `Marker N has been detected but it is not in the map` | Add it to the map, or check that `marker_dict` is right. |
+| `No transform from '<robot>' to '<camera>'` | Check `base_frame` and `camera_frame`, and that the robot description is running. |
+| `No transform from 'world_ned' to '<map frame>'` | Publish that transform, or use `marker_frame: world_ned`. |
+| No message and no pose | Check that `ros2 topic hz /<robot_namespace>/down_camera/aruco_detections` shows detections. |
 
 ## Author
 
-Salvador López-Barajas  
-CIRTESU – Universitat Jaume I  
-Underwater Robotics & Intervention Systems
-
----
-
-## License
-
-MIT License (recommended). Modify according to project requirements.
+Salvador López-Barajas, CIRTESU, Universitat Jaume I

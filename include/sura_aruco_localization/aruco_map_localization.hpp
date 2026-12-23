@@ -35,12 +35,6 @@ private:
   void loadArucoMap();
   void publishMapMarkers(const std::vector<int>& visible_ids = {});
   void arucoCallback(const ArucoDetection::SharedPtr msg);
-  Eigen::Vector3d transformMapPosition(
-      const Eigen::Vector3d& position,
-      const geometry_msgs::msg::TransformStamped& transform) const;
-  double transformMapYaw(
-      double yaw,
-      const geometry_msgs::msg::TransformStamped& transform) const;
   Eigen::Vector3d baseVectorToWorld(const Eigen::Vector3d& vector, double yaw) const;
   std::string namespacedFrame(const std::string& frame_name) const;
   double normalizeAngle(double angle) const;
@@ -71,6 +65,7 @@ private:
   double pose_covariance_z_;
   double pose_covariance_yaw_;
 
+  double marker_size_;
   std::string mesh_path_;
   std::vector<double> mesh_scale_;
   std::vector<double> mesh_pos_;

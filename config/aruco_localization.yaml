@@ -1,0 +1,28 @@
+aruco_map_localization:
+  ros__parameters:
+    # Frames. A frame is completed with the robot namespace unless it starts with "/".
+    world_frame: /world_ned
+    base_frame: base_link
+    camera_frame: camera_down/optical_frame
+
+    # Topics, inside the robot namespace.
+    aruco_topic: down_camera/aruco_detections
+    marker_topic: aruco/markers
+    pose_topic: sensors/aruco/pose_enu
+
+    # Filter between consecutive images: 1.0 uses only the last one, lower values are smoother.
+    alpha_pos: 0.25
+    alpha_yaw: 0.20
+
+    # Distance (m) at which a marker starts to lose weight against closer ones.
+    sigma_dist: 1.0
+    # Extra weight for each additional visible marker.
+    multi_marker_covariance_gain: 0.10
+    # Rotation (rad) between the markers and the robot heading.
+    aruco_yaw_offset: 0.0
+
+    # Standard deviation of the pose with one marker right below the camera (m and rad).
+    # The published covariance is its square, divided by the weight of the visible markers.
+    pose_covariance_xy: 0.35
+    pose_covariance_z: 0.005
+    pose_covariance_yaw: 0.45
